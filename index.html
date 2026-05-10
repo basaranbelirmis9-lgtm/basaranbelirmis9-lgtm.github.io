@@ -1,0 +1,264 @@
+<html lang="tr"><head>    <meta charset="UTF-8">    <title>JJK 3D - Ultimate Fixed Update</title>    <style>        body { margin: 0; overflow: hidden; font-family: 'Segoe UI', sans-serif; background: #000; }        #ui { position: absolute; top: 20px; left: 20px; color: white; background: rgba(0,0,0,0.7); padding: 15px; border-radius: 10px; pointer-events: none; }        #char-select { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(5,5,15,0.95); padding: 30px; border-radius: 15px; text-align: center; color: white; border: 2px solid #ff0000; z-index: 100; }        button { padding: 12px 25px; margin: 10px; cursor: pointer; background: #333; color: white; border: none; border-radius: 5px; font-weight: bold; transition: 0.3s; }        button:hover { background: #ff0000; transform: scale(1.1); }        #crosshair { position: absolute; top: 50%; left: 50%; color: white; transform: translate(-50%, -50%); font-size: 24px; pointer-events: none; }        #domain-text {             position: absolute; bottom: 20%; width: 100%; text-align: center;             color: white; font-size: 50px; font-weight: bold; font-style: italic;            text-shadow: 0 0 20px #ff0000; display: none; pointer-events: none; z-index: 10;        }        #cooldown-bar { width: 100%; height: 5px; background: #333; margin-top: 10px; border-radius: 3px; overflow: hidden; }        #cooldown-fill { width: 100%; height: 100%; background: #ff0000; transition: width 0.1s linear; }    </style></head><body><div id="domain-text">RYOIKI TENKAI</div><div id="char-select">    <h2>JJK 3D - Karakterini Seç</h2>    <button onclick="startGame('Gojo')" style="border-bottom: 3px solid #00aaff;">GOJO</button>    <button onclick="startGame('Sukuna')" style="border-bottom: 3px solid #ff0000;">SUKUNA</button>    <button onclick="startGame('Yuji')" style="border-bottom: 3px solid #e2bc20;">YUJI</button></div><div id="ui" style="display:none;">    <h3 id="current-char">Karakter: </h3>    <p>Sol Tık: Vuruş | Sağ Tık: Yetenek | Q: Domain | E: Hollow Purple (Gojo)</p>    <div id="domain-ui">        <div id="cooldown-bar"><div id="cooldown-fill"></div></div>    </div>    <p id="hp-display">Can: 100</p></div><div id="crosshair" style="display:none;">+</div><script type="importmap">    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }</script><script type="module">    import * as THREE from 'three';    let scene, camera, renderer, player, dummy, isLocked = false;    let moveForward, moveBackward, moveLeft, moveRight;    let selectedChar = "", projectiles = [], particles = [], slashes = [];    let domainActive = false, domainCooldown = false, playerHP = 100;    let domainObject, starSystem, shakeStrength = 0;    const cameraOffset = new THREE.Vector3(0, 2.5, -5);    const COOLDOWN_TIME = 20000;    function init() {        scene = new THREE.Scene();        scene.background = new THREE.Color(0x050505);        scene.fog = new THREE.Fog(0x050505, 15, 80);        camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);        renderer = new THREE.WebGLRenderer({ antialias: true });        renderer.setSize(window.innerWidth, window.innerHeight);        document.body.appendChild(renderer.domElement);        scene.add(new THREE.AmbientLight(0xffffff, 0.6));        scene.add(new THREE.GridHelper(200, 100, 0x444444, 0x222222));        dummy = new THREE.Mesh(new THREE.CapsuleGeometry(0.5, 1, 4, 8), new THREE.MeshStandardMaterial({ color: 0x00ff00 }));        dummy.position.set(0, 1, 10);        scene.add(dummy);        document.addEventListener('mousedown', e => { if(isLocked) e.button === 0 ? punch() : useAbility(); });        document.addEventListener('keydown', e => handleKey(e.code, true));        document.addEventListener('keyup', e => handleKey(e.code, false));        document.addEventListener('contextmenu', e => e.preventDefault());        renderer.domElement.addEventListener('click', () => selectedChar && renderer.domElement.requestPointerLock());        document.addEventListener('pointerlockchange', () => isLocked = document.pointerLockElement === renderer.domElement);        document.addEventListener('mousemove', e => { if(isLocked && player) player.rotation.y -= e.movementX * 0.003; });        animate();    }    window.startGame = function(char) {        selectedChar = char;        document.getElementById('char-select').style.display = 'none';        document.getElementById('ui').style.display = 'block';        document.getElementById('crosshair').style.display = 'block';        document.getElementById('current-char').innerText = "Karakter: " + char;        createPlayer(char);    }    function createPlayer(char) {        let color = char === "Gojo" ? 0x00aaff : (char === "Sukuna" ? 0xff0055 : 0xffaa00);        player = new THREE.Mesh(new THREE.CapsuleGeometry(0.4, 1, 4, 8), new THREE.MeshStandardMaterial({ color: color }));        player.position.set(0, 1, 0);        scene.add(player);    }    function handleKey(code, val) {        if (code === 'KeyW') moveForward = val; if (code === 'KeyS') moveBackward = val;        if (code === 'KeyA') moveLeft = val; if (code === 'KeyD') moveRight = val;        if (val && code === 'KeyE' && selectedChar === 'Gojo') launchHollowPurple();        if (val && code === 'KeyQ' && !domainActive && !domainCooldown) {            if(selectedChar === 'Gojo') activateGojoDomain();            if(selectedChar === 'Sukuna') activateSukunaDomain();        }    }    // --- YUJI BLACK FLASH (PARTICLE MAX) ---    function createMaxBlackFlash(pos) {        shakeStrength = 0.6;        for(let i=0; i<150; i++) {            const isRed = Math.random() > 0.4;            const geo = Math.random() > 0.5 ? new THREE.BoxGeometry(0.05, 0.6, 0.05) : new THREE.BoxGeometry(0.1, 0.1, 0.1);            const part = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: isRed ? 0xff0000 : 0x000000, transparent: true }));            part.position.copy(pos).add(new THREE.Vector3((Math.random()-0.5)*1.5, (Math.random()-0.5)*1.5, (Math.random()-0.5)*1.5));            const vel = new THREE.Vector3((Math.random()-0.5)*0.9, (Math.random()-0.5)*0.9, (Math.random()-0.5)*0.9);            scene.add(part);            particles.push({ mesh: part, vel: vel, life: 50 + Math.random()*30 });        }    }    // --- ABILITIES ---    function useAbility() {        if(selectedChar === "Yuji") {            if(player.position.distanceTo(dummy.position) < 8) {                createMaxBlackFlash(dummy.position);                dummy.position.add(new THREE.Vector3(0, 0, 7).applyQuaternion(player.quaternion));                dummy.material.color.set(0xff0000);                setTimeout(() => dummy.material.color.set(0x00ff00), 150);            }        } else {            let geo = selectedChar === "Gojo" ? new THREE.SphereGeometry(0.5) : new THREE.BoxGeometry(3, 0.02, 0.5);            let color = selectedChar === "Gojo" ? 0x0000ff : 0xffffff;            const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: color, transparent: selectedChar === "Sukuna", opacity: 0.8 }));            const dir = new THREE.Vector3(0, 0, 1).applyQuaternion(player.quaternion);            mesh.position.copy(player.position).add(dir.clone().multiplyScalar(1.5));            mesh.quaternion.copy(player.quaternion);            scene.add(mesh);            projectiles.push({ mesh, dir, speed: 0.9 });        }    }    function punch() {        player.position.add(new THREE.Vector3(0, 0, 0.4).applyQuaternion(player.quaternion));        if (player.position.distanceTo(dummy.position) < 2.5) {            dummy.position.add(new THREE.Vector3(0, 0, 1.5).applyQuaternion(player.quaternion));        }    }    // --- GOJO HOLLOW PURPLE ---    function launchHollowPurple() {        const p = new THREE.Mesh(new THREE.SphereGeometry(1.8), new THREE.MeshBasicMaterial({ color: 0x800080, transparent: true, opacity: 0.9 }));        const dir = new THREE.Vector3(0, 0, 1).applyQuaternion(player.quaternion);        p.position.copy(player.position).add(dir.clone().multiplyScalar(2));        scene.add(p);        projectiles.push({ mesh: p, dir: dir, speed: 1.3, isPurple: true });    }    // --- GOJO DOMAIN ---    function activateGojoDomain() {        domainActive = true; domainCooldown = true;        const txt = document.getElementById('domain-text');        txt.innerText = "ALAN GENİŞLETME: SONSUZ BOŞLUK";        txt.style.textShadow = "0 0 20px #0000ff";        txt.style.display = 'block';        domainObject = new THREE.Mesh(new THREE.SphereGeometry(25, 32, 32), new THREE.MeshBasicMaterial({ color: 0x02020a, side: THREE.BackSide, transparent: true, opacity: 0.9 }));        domainObject.position.copy(player.position);        scene.add(domainObject);        const starGeo = new THREE.BufferGeometry();        const starCoords = [];        for(let i=0; i<1500; i++) starCoords.push((Math.random()-0.5)*45, (Math.random()-0.5)*45, (Math.random()-0.5)*45);        starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starCoords, 3));        starSystem = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.15 }));        starSystem.position.copy(player.position);        scene.add(starSystem);        setTimeout(() => { scene.remove(domainObject, starSystem); domainActive = false; startCooldown(); txt.style.display = 'none'; }, 8000);    }    // --- SUKUNA DOMAIN ---    function activateSukunaDomain() {        domainActive = true; domainCooldown = true;        const txt = document.getElementById('domain-text');        txt.innerText = "ALAN GENİŞLETME: KÖTÜLÜK TAPINAĞI";        txt.style.textShadow = "0 0 20px #ff0000";        txt.style.display = 'block';        scene.background = new THREE.Color(0x220000);        domainObject = new THREE.Group();        const base = new THREE.Mesh(new THREE.BoxGeometry(5, 10, 5), new THREE.MeshStandardMaterial({ color: 0x111111 }));        const roof = new THREE.Mesh(new THREE.ConeGeometry(5, 5, 4), new THREE.MeshStandardMaterial({ color: 0x550000 }));        roof.position.y = 7; domainObject.add(base, roof);        domainObject.position.copy(player.position);        scene.add(domainObject);        const slashInv = setInterval(() => { if(!domainActive) clearInterval(slashInv); createSukunaSlash(); }, 100);        setTimeout(() => { scene.remove(domainObject); scene.background = new THREE.Color(0x050505); domainActive = false; startCooldown(); txt.style.display = 'none'; }, 10000);    }    function createSukunaSlash() {        const s = new THREE.Mesh(new THREE.BoxGeometry(6, 0.02, 0.1), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 }));        s.position.set(dummy.position.x + (Math.random()-0.5)*10, dummy.position.y + (Math.random()-0.5)*5, dummy.position.z + (Math.random()-0.5)*10);        scene.add(s); slashes.push({ mesh: s, life: 5 });    }    function startCooldown() {        let start = Date.now();        const fill = document.getElementById('cooldown-fill');        const timer = setInterval(() => {            let elapsed = Date.now() - start;            fill.style.width = (elapsed / COOLDOWN_TIME) * 100 + '%';            if(elapsed >= COOLDOWN_TIME) { clearInterval(timer); domainCooldown = false; fill.style.width = '100%'; }        }, 100);    }    function animate() {        requestAnimationFrame(animate);        if (player && isLocked) {            if (moveForward) player.translateZ(0.15); if (moveBackward) player.translateZ(-0.15);            if (moveLeft) player.translateX(0.15); if (moveRight) player.translateX(-0.15);                        let camPos = player.position.clone().add(cameraOffset.clone().applyQuaternion(player.quaternion));            if(shakeStrength > 0) {                camPos.x += (Math.random()-0.5) * shakeStrength;                camPos.y += (Math.random()-0.5) * shakeStrength;                shakeStrength *= 0.9;            }            camera.position.copy(camPos);            camera.lookAt(player.position.clone().add(new THREE.Vector3(0, 1, 0)));            if(!domainActive) {                if(dummy.position.distanceTo(player.position) > 2.5) {                    dummy.position.add(player.position.clone().sub(dummy.position).normalize().multiplyScalar(0.04));                    dummy.lookAt(player.position);                } else { playerHP -= 0.05; document.getElementById('hp-display').innerText = "Can: " + Math.floor(playerHP); }            } else if(selectedChar === 'Gojo') {                dummy.rotation.y += 0.2;            }        }        particles.forEach((p, i) => {            p.mesh.position.add(p.vel);            p.mesh.material.opacity -= 0.02;            p.life--;            if(p.life <= 0) { scene.remove(p.mesh); particles.splice(i, 1); }        });        projectiles.forEach((p, i) => {            p.mesh.position.add(p.dir.clone().multiplyScalar(p.speed));            if(p.mesh.position.distanceTo(dummy.position) < (p.isPurple ? 2.5 : 1.5)) {                dummy.position.add(p.dir.clone().multiplyScalar(p.isPurple ? 12 : 2));                if(!p.isPurple) { scene.remove(p.mesh); projectiles.splice(i, 1); }            }            if(p.mesh.position.length() > 200) { scene.remove(p.mesh); projectiles.splice(i, 1); }        });        slashes.forEach((s, i) => { s.life--; if(s.life <= 0) { scene.remove(s.mesh); slashes.splice(i, 1); } });        renderer.render(scene, camera);    }    <!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>JJK 3D - Ultimate Fixed Update</title>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Segoe UI', sans-serif; background: #000; }
+        #ui { position: absolute; top: 20px; left: 20px; color: white; background: rgba(0,0,0,0.7); padding: 15px; border-radius: 10px; pointer-events: none; }
+        #char-select { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(5,5,15,0.95); padding: 30px; border-radius: 15px; text-align: center; color: white; border: 2px solid #ff0000; z-index: 100; }
+        button { padding: 12px 25px; margin: 10px; cursor: pointer; background: #333; color: white; border: none; border-radius: 5px; font-weight: bold; transition: 0.3s; }
+        button:hover { background: #ff0000; transform: scale(1.1); }
+        #crosshair { position: absolute; top: 50%; left: 50%; color: white; transform: translate(-50%, -50%); font-size: 24px; pointer-events: none; }
+        #domain-text { 
+            position: absolute; bottom: 20%; width: 100%; text-align: center; 
+            color: white; font-size: 50px; font-weight: bold; font-style: italic;
+            text-shadow: 0 0 20px #ff0000; display: none; pointer-events: none; z-index: 10;
+        }
+        #cooldown-bar { width: 100%; height: 5px; background: #333; margin-top: 10px; border-radius: 3px; overflow: hidden; }
+        #cooldown-fill { width: 100%; height: 100%; background: #ff0000; transition: width 0.1s linear; }
+    </style>
+</head>
+<body>
+
+<div id="domain-text">RYOIKI TENKAI</div>
+<div id="char-select">
+    <h2>JJK 3D - Karakterini Seç</h2>
+    <button onclick="startGame('Gojo')" style="border-bottom: 3px solid #00aaff;">GOJO</button>
+    <button onclick="startGame('Sukuna')" style="border-bottom: 3px solid #ff0000;">SUKUNA</button>
+    <button onclick="startGame('Yuji')" style="border-bottom: 3px solid #e2bc20;">YUJI</button>
+</div>
+
+<div id="ui" style="display:none;">
+    <h3 id="current-char">Karakter: </h3>
+    <p>Sol Tık: Vuruş | Sağ Tık: Yetenek | Q: Domain | E: Hollow Purple (Gojo)</p>
+    <div id="domain-ui">
+        <div id="cooldown-bar"><div id="cooldown-fill"></div></div>
+    </div>
+    <p id="hp-display">Can: 100</p>
+</div>
+<div id="crosshair" style="display:none;">+</div>
+
+<script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+
+<script type="module">
+    import * as THREE from 'three';
+
+    let scene, camera, renderer, player, dummy, isLocked = false;
+    let moveForward, moveBackward, moveLeft, moveRight;
+    let selectedChar = "", projectiles = [], particles = [], slashes = [];
+    let domainActive = false, domainCooldown = false, playerHP = 100;
+    let domainObject, starSystem, shakeStrength = 0;
+    const cameraOffset = new THREE.Vector3(0, 2.5, -5);
+    const COOLDOWN_TIME = 20000;
+
+    function init() {
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x050505);
+        scene.fog = new THREE.Fog(0x050505, 15, 80);
+
+        camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+        scene.add(new THREE.GridHelper(200, 100, 0x444444, 0x222222));
+
+        dummy = new THREE.Mesh(new THREE.CapsuleGeometry(0.5, 1, 4, 8), new THREE.MeshStandardMaterial({ color: 0x00ff00 }));
+        dummy.position.set(0, 1, 10);
+        scene.add(dummy);
+
+        document.addEventListener('mousedown', e => { if(isLocked) e.button === 0 ? punch() : useAbility(); });
+        document.addEventListener('keydown', e => handleKey(e.code, true));
+        document.addEventListener('keyup', e => handleKey(e.code, false));
+        document.addEventListener('contextmenu', e => e.preventDefault());
+        renderer.domElement.addEventListener('click', () => selectedChar && renderer.domElement.requestPointerLock());
+        document.addEventListener('pointerlockchange', () => isLocked = document.pointerLockElement === renderer.domElement);
+        document.addEventListener('mousemove', e => { if(isLocked && player) player.rotation.y -= e.movementX * 0.003; });
+
+        animate();
+    }
+
+    window.startGame = function(char) {
+        selectedChar = char;
+        document.getElementById('char-select').style.display = 'none';
+        document.getElementById('ui').style.display = 'block';
+        document.getElementById('crosshair').style.display = 'block';
+        document.getElementById('current-char').innerText = "Karakter: " + char;
+        createPlayer(char);
+    }
+
+    function createPlayer(char) {
+        let color = char === "Gojo" ? 0x00aaff : (char === "Sukuna" ? 0xff0055 : 0xffaa00);
+        player = new THREE.Mesh(new THREE.CapsuleGeometry(0.4, 1, 4, 8), new THREE.MeshStandardMaterial({ color: color }));
+        player.position.set(0, 1, 0);
+        scene.add(player);
+    }
+
+    function handleKey(code, val) {
+        if (code === 'KeyW') moveForward = val; if (code === 'KeyS') moveBackward = val;
+        if (code === 'KeyA') moveLeft = val; if (code === 'KeyD') moveRight = val;
+        if (val && code === 'KeyE' && selectedChar === 'Gojo') launchHollowPurple();
+        if (val && code === 'KeyQ' && !domainActive && !domainCooldown) {
+            if(selectedChar === 'Gojo') activateGojoDomain();
+            if(selectedChar === 'Sukuna') activateSukunaDomain();
+        }
+    }
+
+    // --- YUJI BLACK FLASH (PARTICLE MAX) ---
+    function createMaxBlackFlash(pos) {
+        shakeStrength = 0.6;
+        for(let i=0; i<150; i++) {
+            const isRed = Math.random() > 0.4;
+            const geo = Math.random() > 0.5 ? new THREE.BoxGeometry(0.05, 0.6, 0.05) : new THREE.BoxGeometry(0.1, 0.1, 0.1);
+            const part = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: isRed ? 0xff0000 : 0x000000, transparent: true }));
+            part.position.copy(pos).add(new THREE.Vector3((Math.random()-0.5)*1.5, (Math.random()-0.5)*1.5, (Math.random()-0.5)*1.5));
+            const vel = new THREE.Vector3((Math.random()-0.5)*0.9, (Math.random()-0.5)*0.9, (Math.random()-0.5)*0.9);
+            scene.add(part);
+            particles.push({ mesh: part, vel: vel, life: 50 + Math.random()*30 });
+        }
+    }
+
+    // --- ABILITIES ---
+    function useAbility() {
+        if(selectedChar === "Yuji") {
+            if(player.position.distanceTo(dummy.position) < 8) {
+                createMaxBlackFlash(dummy.position);
+                dummy.position.add(new THREE.Vector3(0, 0, 7).applyQuaternion(player.quaternion));
+                dummy.material.color.set(0xff0000);
+                setTimeout(() => dummy.material.color.set(0x00ff00), 150);
+            }
+        } else {
+            let geo = selectedChar === "Gojo" ? new THREE.SphereGeometry(0.5) : new THREE.BoxGeometry(3, 0.02, 0.5);
+            let color = selectedChar === "Gojo" ? 0x0000ff : 0xffffff;
+            const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: color, transparent: selectedChar === "Sukuna", opacity: 0.8 }));
+            const dir = new THREE.Vector3(0, 0, 1).applyQuaternion(player.quaternion);
+            mesh.position.copy(player.position).add(dir.clone().multiplyScalar(1.5));
+            mesh.quaternion.copy(player.quaternion);
+            scene.add(mesh);
+            projectiles.push({ mesh, dir, speed: 0.9 });
+        }
+    }
+
+    function punch() {
+        player.position.add(new THREE.Vector3(0, 0, 0.4).applyQuaternion(player.quaternion));
+        if (player.position.distanceTo(dummy.position) < 2.5) {
+            dummy.position.add(new THREE.Vector3(0, 0, 1.5).applyQuaternion(player.quaternion));
+        }
+    }
+
+    // --- GOJO HOLLOW PURPLE ---
+    function launchHollowPurple() {
+        const p = new THREE.Mesh(new THREE.SphereGeometry(1.8), new THREE.MeshBasicMaterial({ color: 0x800080, transparent: true, opacity: 0.9 }));
+        const dir = new THREE.Vector3(0, 0, 1).applyQuaternion(player.quaternion);
+        p.position.copy(player.position).add(dir.clone().multiplyScalar(2));
+        scene.add(p);
+        projectiles.push({ mesh: p, dir: dir, speed: 1.3, isPurple: true });
+    }
+
+    // --- GOJO DOMAIN ---
+    function activateGojoDomain() {
+        domainActive = true; domainCooldown = true;
+        const txt = document.getElementById('domain-text');
+        txt.innerText = "ALAN GENİŞLETME: SONSUZ BOŞLUK";
+        txt.style.textShadow = "0 0 20px #0000ff";
+        txt.style.display = 'block';
+        domainObject = new THREE.Mesh(new THREE.SphereGeometry(25, 32, 32), new THREE.MeshBasicMaterial({ color: 0x02020a, side: THREE.BackSide, transparent: true, opacity: 0.9 }));
+        domainObject.position.copy(player.position);
+        scene.add(domainObject);
+        const starGeo = new THREE.BufferGeometry();
+        const starCoords = [];
+        for(let i=0; i<1500; i++) starCoords.push((Math.random()-0.5)*45, (Math.random()-0.5)*45, (Math.random()-0.5)*45);
+        starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starCoords, 3));
+        starSystem = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.15 }));
+        starSystem.position.copy(player.position);
+        scene.add(starSystem);
+        setTimeout(() => { scene.remove(domainObject, starSystem); domainActive = false; startCooldown(); txt.style.display = 'none'; }, 8000);
+    }
+
+    // --- SUKUNA DOMAIN ---
+    function activateSukunaDomain() {
+        domainActive = true; domainCooldown = true;
+        const txt = document.getElementById('domain-text');
+        txt.innerText = "ALAN GENİŞLETME: KÖTÜLÜK TAPINAĞI";
+        txt.style.textShadow = "0 0 20px #ff0000";
+        txt.style.display = 'block';
+        scene.background = new THREE.Color(0x220000);
+        domainObject = new THREE.Group();
+        const base = new THREE.Mesh(new THREE.BoxGeometry(5, 10, 5), new THREE.MeshStandardMaterial({ color: 0x111111 }));
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(5, 5, 4), new THREE.MeshStandardMaterial({ color: 0x550000 }));
+        roof.position.y = 7; domainObject.add(base, roof);
+        domainObject.position.copy(player.position);
+        scene.add(domainObject);
+        const slashInv = setInterval(() => { if(!domainActive) clearInterval(slashInv); createSukunaSlash(); }, 100);
+        setTimeout(() => { scene.remove(domainObject); scene.background = new THREE.Color(0x050505); domainActive = false; startCooldown(); txt.style.display = 'none'; }, 10000);
+    }
+
+    function createSukunaSlash() {
+        const s = new THREE.Mesh(new THREE.BoxGeometry(6, 0.02, 0.1), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 }));
+        s.position.set(dummy.position.x + (Math.random()-0.5)*10, dummy.position.y + (Math.random()-0.5)*5, dummy.position.z + (Math.random()-0.5)*10);
+        scene.add(s); slashes.push({ mesh: s, life: 5 });
+    }
+
+    function startCooldown() {
+        let start = Date.now();
+        const fill = document.getElementById('cooldown-fill');
+        const timer = setInterval(() => {
+            let elapsed = Date.now() - start;
+            fill.style.width = (elapsed / COOLDOWN_TIME) * 100 + '%';
+            if(elapsed >= COOLDOWN_TIME) { clearInterval(timer); domainCooldown = false; fill.style.width = '100%'; }
+        }, 100);
+    }
+
+    function animate() {
+        requestAnimationFrame(animate);
+        if (player && isLocked) {
+            if (moveForward) player.translateZ(0.15); if (moveBackward) player.translateZ(-0.15);
+            if (moveLeft) player.translateX(0.15); if (moveRight) player.translateX(-0.15);
+            
+            let camPos = player.position.clone().add(cameraOffset.clone().applyQuaternion(player.quaternion));
+            if(shakeStrength > 0) {
+                camPos.x += (Math.random()-0.5) * shakeStrength;
+                camPos.y += (Math.random()-0.5) * shakeStrength;
+                shakeStrength *= 0.9;
+            }
+            camera.position.copy(camPos);
+            camera.lookAt(player.position.clone().add(new THREE.Vector3(0, 1, 0)));
+
+            if(!domainActive) {
+                if(dummy.position.distanceTo(player.position) > 2.5) {
+                    dummy.position.add(player.position.clone().sub(dummy.position).normalize().multiplyScalar(0.04));
+                    dummy.lookAt(player.position);
+                } else { playerHP -= 0.05; document.getElementById('hp-display').innerText = "Can: " + Math.floor(playerHP); }
+            } else if(selectedChar === 'Gojo') {
+                dummy.rotation.y += 0.2;
+            }
+        }
+
+        particles.forEach((p, i) => {
+            p.mesh.position.add(p.vel);
+            p.mesh.material.opacity -= 0.02;
+            p.life--;
+            if(p.life <= 0) { scene.remove(p.mesh); particles.splice(i, 1); }
+        });
+
+        projectiles.forEach((p, i) => {
+            p.mesh.position.add(p.dir.clone().multiplyScalar(p.speed));
+            if(p.mesh.position.distanceTo(dummy.position) < (p.isPurple ? 2.5 : 1.5)) {
+                dummy.position.add(p.dir.clone().multiplyScalar(p.isPurple ? 12 : 2));
+                if(!p.isPurple) { scene.remove(p.mesh); projectiles.splice(i, 1); }
+            }
+            if(p.mesh.position.length() > 200) { scene.remove(p.mesh); projectiles.splice(i, 1); }
+        });
+
+        slashes.forEach((s, i) => { s.life--; if(s.life <= 0) { scene.remove(s.mesh); slashes.splice(i, 1); } });
+
+        renderer.render(scene, camera);
+    }
+    init();
+</script>
+</body>
+</html>
